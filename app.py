@@ -1,5 +1,4 @@
 import streamlit as st
-from groq import Groq
 from google import genai
 
 # 1. Mobile-Friendly Page Setup
@@ -7,30 +6,17 @@ st.set_page_config(page_title="AI Story & Debate Arena", page_icon="🧠", layou
 st.title("🧠 AI Story & Debate Arena")
 st.caption("Learn complex topics in seconds or debate famous AI personas!")
 
-# 2. Connect AI Engines Safely via Secrets
-groq_client = Groq(api_key=st.secrets["GROQ_API_KEY"])
-gemini_client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+# 2. Connect Gemini AI via Secrets
+client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
 
-def ask_ai(messages):
-    """Auto-selects an active Groq model and falls back to Gemini if busy."""
-    try:
-        models = [
-            m.id for m in groq_client.models.list().data
-            if "whisper" not in m.id and "guard" not in m.id and "tts" not in m.id
-        ]
-        active_model = models[0] if models else "llama-3.1-8b-instant"
-        chat = groq_client.chat.completions.create(messages=messages, model=active_model)
-        return chat.choices[0].message.content
-    except Exception:
+def ask_ai(prompt_text):
+    for model_name in ["gemini-2.5-flash", "gemini-2.5-flash-lite"]:
         try:
-            prompt_text = "\n".join([f"{m['role'].upper()}: {m['content']}" for m in messages])
-            res = gemini_client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=prompt_text
-            )
+            res = client.models.generate_content(model=model_name, contents=prompt_text)
             return res.text
-        except Exception as err:
-            return f"⚠️ AI is temporarily busy. Please try again in 10 seconds. ({err})"
+        except Exception:
+            continue
+    return "⚠️ AI server is temporarily busy. Please wait 10 seconds and try again."
 
 # 3. Two Fun Modes Using Tabs
 tab1, tab2 = st.tabs(["⚡ Explain Like I'm 10", "⚔️ AI Debate Arena"])
@@ -45,12 +31,11 @@ with tab1:
     if st.button("🚀 Explain It Now!", use_container_width=True):
         if topic.strip():
             with st.spinner("Creating your custom story..."):
-                sys_prompt = (
+                prompt = (
                     f"You are a brilliant storyteller. Explain '{topic}' to a beginner using a fun, vivid analogy based on {style}. "
                     f"Write in {lang}. Keep it engaging, use bullet points, and end with 1 mind-blowing fun fact."
                 )
-                answer = ask_ai([{"role": "user", "content": sys_prompt}])
-                st.markdown(answer)
+                st.markdown(ask_ai(prompt))
         else:
             st.warning("Type a topic first!")
 
@@ -80,14 +65,14 @@ with tab2:
         with st.chat_message("user"):
             st.markdown(user_arg)
 
-        debate_sys = (
+        history_text = "\n".join([f"{m['role'].upper()}: {m['content']}" for m in st.session_state.debate_chat[-6:]])
+        debate_prompt = (
             f"You are roleplaying as {persona} in a lively, witty debate. "
-            f"Challenge the user's argument sharply in character (3-4 sentences max), poke holes in their logic, "
-            f"and ask a tough counter-question to keep the debate going."
+            f"Challenge the user's latest argument sharply in character (3-4 sentences max), poke holes in their logic, "
+            f"and ask a tough counter-question.\n\nConversation so far:\n{history_text}"
         )
         with st.chat_message("assistant"):
             with st.spinner(f"{persona.split('(')[0].strip()} is thinking..."):
-                history = [{"role": "system", "content": debate_sys}] + st.session_state.debate_chat[-6:]
-                reply = ask_ai(history)
+                reply = ask_ai(debate_prompt)
                 st.markdown(reply)
                 st.session_state.debate_chat.append({"role": "assistant", "content": reply})

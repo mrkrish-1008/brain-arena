@@ -9,14 +9,26 @@ st.caption("Learn complex topics in seconds or debate famous AI personas!")
 # 2. Connect Gemini AI via Secrets
 client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
 
+from groq import Groq
+groq_client = Groq(api_key=st.secrets["GROQ_API_KEY"])
+
 def ask_ai(prompt_text):
-    for model_name in ["gemini-2.5-flash", "gemini-2.5-flash-lite"]:
+    # 1. Try Groq first (ultra-fast, no 503 overload spikes)
+    try:
+        models = [m.id for m in groq_client.models.list().data if "whisper" not in m.id and "guard" not in m.id and "tts" not in m.id]
+        active_model = models[0] if models else "llama-3.1-8b-instant"
+        chat = groq_client.chat.completions.create(
+            messages=[{"role": "user", "content": prompt_text}],
+            model=active_model
+        )
+        return chat.choices[0].message.content
+    except Exception as groq_err:
+        # 2. Fallback to Gemini if Groq fails
         try:
-            res = client.models.generate_content(model=model_name, contents=prompt_text)
+            res = client.models.generate_content(model="gemini-3.8-flash", contents=prompt_text)
             return res.text
-        except Exception:
-            continue
-    return "⚠️ AI server is temporarily busy. Please wait 10 seconds and try again."
+        except Exception as gem_err:
+            return f"⚠️ Groq Error: {groq_err} | Gemini Error: {gem_err}"
 
 # 3. Two Fun Modes Using Tabs
 tab1, tab2 = st.tabs(["⚡ Explain Like I'm 10", "⚔️ AI Debate Arena"])
